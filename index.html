@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Zumbi FPS</title>
+<style>
+  body{margin:0;overflow:hidden;background:#000;font-family:Arial}
+  #mira{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:white;font-size:28px;z-index:10;pointer-events:none}
+  #hud{position:fixed;top:10px;left:10px;color:white;z-index:10;font-weight:bold;text-shadow:1px 1px 2px #000}
+  #vidaBar{width:200px;height:15px;background:#333;border:1px solid #fff}
+  #vidaFill{height:100%;width:100%;background:#f00}
+  #joy{position:fixed;bottom:30px;left:30px;width:120px;height:120px;background:rgba(255,255,255,.2);border-radius:50%;z-index:20}
+  #knob{position:absolute;left:40px;top:40px;width:40px;height:40px;background:#fff;border-radius:50%}
+  .btn{position:fixed;bottom:30px;width:70px;height:70px;border-radius:50%;border:none;font-weight:bold;z-index:20;color:#fff}
+  #atirar{right:30px;background:#c00;font-size:14px}
+  #pular{right:115px;bottom:120px;background:#0a0}
+  #correr{right:115px;bottom:30px;background:#00a}
+  #start{position:fixed;inset:0;background:rgba(0,0,0,.8);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:99}
+  #start button{padding:15px 30px;font-size:20px;margin-top:15px}
+</style>
+</head>
+<body>
+<div id="mira">+</div>
+<div id="hud">PONTOS: <span id="pontos">0</span> | ZUMBIS: <span id="qtd">0</span><div id="vidaBar"><div id="vidaFill"></div></div></div>
+<div id="joy"><div id="knob"></div></div>
+<button class="btn" id="atirar">ATIRAR</button>
+<button class="btn" id="pular">PULAR</button>
+<button class="btn" id="correr">CORRER</button>
+<div id="start"><h1>🧟 ZUMBI FPS</h1><p>Clique para jogar - WASD + Mouse no PC</p><button onclick="iniciar()">JOGAR</button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene,camera,renderer,player={x:0,z:8,vy:0,noChao:true,vida:100,pontos:0,correndo:false};
+let zumbis=[], balas=[], keys={}, joyX=0, joyY=0, yaw=0, pitch=0;
+
+function iniciar(){
+  document.getElementById('start').style.display='none';
+  document.body.requestPointerLock?.();
+  init();
+}
+function init(){
+  scene=new THREE.Scene(); scene.background=new THREE.Color(0x87ceeb); scene.fog=new THREE.Fog(0x87ceeb,10,60);
+  camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,100);
+  renderer=new THREE.WebGLRenderer(); renderer.setSize(innerWidth,innerHeight); document.body.appendChild(renderer.domElement);
+  scene.add(new THREE.AmbientLight(0xffffff,0.8));
+  let sol=new THREE.DirectionalLight(0xffffff,0.8); sol.position.set(10,20,10); scene.add(sol);
+  let chao=new THREE.Mesh(new THREE.PlaneGeometry(100,100), new THREE.MeshLambertMaterial({color:0x3a7d44}));
+  chao.rotation.x=-Math.PI/2; scene.add(chao);
+  // arma
+  let arma=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.15,0.6), new THREE.MeshBasicMaterial({color:0x222222}));
+  arma.position.set(0.3,-0.3,-0.6); camera.add(arma); scene.add(camera);
+  setInterval(criarZumbi,2000); animate();
+}
+function criarZumbi(){
+  if(zumbis.length>12) return;
+  let g=new THREE.Group();
+  let corpo=new THREE.Mesh(new THREE.BoxGeometry(0.8,1.6,0.4), new THREE.MeshLambertMaterial({color:0x2a9d2a}));
+  corpo.position.y=0.8; g.add(corpo);
+  let cab=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.6,0.6), new THREE.MeshLambertMaterial({color:0x1e7a1e}));
+  cab.position.y=1.9; g.add(cab);
+  let ang=Math.random()*Math.PI*2; g.position.set(Math.cos(ang)*25,0,Math.sin(ang)*25);
+  scene.add(g); zumbis.push({g,vida:3});
+  document.getElementById('qtd').innerText=zumbis.length;
+}
+function atirar(){
+  let dir=new THREE.Vector3(); camera.getWorldDirection(dir);
+  let bala=new THREE.Mesh(new THREE.SphereGeometry(0.08), new THREE.MeshBasicMaterial({color:0xffff00}));
+  bala.position.copy(camera.position); scene.add(bala); balas.push({m:bala,d:dir,life:50});
+  // hit
+  let ray=new THREE.Raycaster(camera.position,dir);
+  let hits=ray.intersectObjects(zumbis.map(z=>z.g),true);
+  if(hits.length){
+    let alvo=zumbis.find(z=>z.g===hits[0].object.parent || z.g===hits[0].object);
+    if(alvo){ alvo.vida--; if(alvo.vida<=0){ scene.remove(alvo.g); zumbis=zumbis.filter(z=>z!==alvo); player.pontos+=100; document.getElementById('pontos').innerText=player.pontos; } }
+  }
+}
+function animate(){
+  requestAnimationFrame(animate);
+  let vel = player.correndo?0.18:0.09;
+  let mx=0,mz=0;
+  if(keys['w']||keys['W']) mz-=1; if(keys['s']||keys['S']) mz+=1;
+  if(keys['a']||keys['A']) mx-=1; if(keys['d']||keys['D']) mx+=1;
+  mx+=joyX; mz+=joyY;
+  let sin=Math.sin(yaw), cos=Math.cos(yaw);
+  player.x += (mx*cos - mz*sin)*vel;
+  player.z += (mx*sin + mz*cos)*vel;
+  // gravidade / pulo
+  player.vy-=0.02; let y=camera.position.y+player.vy;
+  if(y<=1.7){ y=1.7; player.vy=0; player.noChao=true; }
+  camera.position.set(player.x,y,player.z);
+  camera.rotation.order='YXZ'; camera.rotation.y=yaw; camera.rotation.x=pitch;
+  // zumbis andam até você
+  zumbis.forEach(z=>{
+    let dx=player.x-z.g.position.x, dz=player.z-z.g.position.z;
+    let d=Math.hypot(dx,dz); z.g.position.x+=dx/d*0.04; z.g.position.z+=dz/d*0.04;
+    z.g.rotation.y=Math.atan2(dx,dz);
+    if(d<1.2){ player.vida-=0.3; document.getElementById('vidaFill').style.width=player.vida+'%'; if(player.vida<=0){ alert('Você morreu! Pontos: '+player.pontos); location.reload(); } }
+  });
+  balas.forEach((b,i)=>{ b.m.position.add(b.d.clone().multiplyScalar(1)); b.life--; if(b.life<=0){ scene.remove(b.m); balas.splice(i,1);} });
+  renderer.render(scene,camera);
+}
+// PC
+addEventListener('keydown',e=>{keys[e.key]=true; if(e.code==='Space'&&player.noChao){player.vy=0.28;player.noChao=false;}});
+addEventListener('keyup',e=>keys[e.key]=false);
+addEventListener('mousemove',e=>{ if(document.pointerLockElement){ yaw-=e.movementX*0.003; pitch-=e.movementY*0.003; pitch=Math.max(-1,Math.min(1,pitch)); }});
+addEventListener('click',()=>{ if(document.getElementById('start').style.display==='none') atirar(); });
+// Celular
+let joy=document.getElementById('joy'), knob=document.getElementById('knob');
+joy.addEventListener('touchmove',e=>{ let r=joy.getBoundingClientRect(); let t=e.touches[0]; joyX=(t.clientX-r.left-60)/40; joyY=(t.clientY-r.top-60)/40; knob.style.left=40+joyX*20+'px'; knob.style.top=40+joyY*20+'px'; });
+joy.addEventListener('touchend',()=>{joyX=joyY=0; knob.style.left='40px'; knob.style.top='40px';});
+document.getElementById('atirar').addEventListener('touchstart',e=>{e.preventDefault(); atirar();});
+document.getElementById('pular').addEventListener('touchstart',e=>{e.preventDefault(); if(player.noChao){player.vy=0.28;player.noChao=false;}});
+let correndo=false;
+document.getElementById('correr').addEventListener('touchstart',e=>{e.preventDefault(); player.correndo=!player.correndo; e.target.style.background=player.correndo?'#ff0':'#00a';});
+addEventListener('keydown',e=>{ if(e.key==='Shift') player.correndo=true; });
+addEventListener('keyup',e=>{ if(e.key==='Shift') player.correndo=false; });
+</script>
+</body>
+</html>
